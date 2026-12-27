@@ -86,7 +86,26 @@
       background: #fff;
       color: var(--text);
     }
+    input:disabled {
+      background: #e2e8f0;
+      color: #64748b;
+    }
     input:focus, select:focus { outline: 2px solid var(--navy); border-color: var(--navy); }
+    .check-inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy-dark);
+      cursor: pointer;
+    }
+    .check-inline input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+      transform: scale(1.15);
+    }
     .btn {
       width: 100%;
       padding: 13px;
@@ -233,6 +252,10 @@
           <div>
             <label>Date d'expiration</label>
             <input type="date" id="expDate" />
+            <label class="check-inline">
+              <input type="checkbox" id="noDateChk" onchange="toggleNoDate()" />
+              Sans date
+            </label>
           </div>
           <div>
             <label>Quantité</label>
@@ -371,6 +394,17 @@
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
+    }
+
+    function toggleNoDate() {
+      const chk = document.getElementById('noDateChk');
+      const expInput = document.getElementById('expDate');
+      if (chk.checked) {
+        expInput.value = '';
+        expInput.disabled = true;
+      } else {
+        expInput.disabled = false;
+      }
     }
 
     function beep() {
@@ -732,7 +766,8 @@
       lastScan = { code: barcode, time: nowTs };
 
       const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
-      const expDate = document.getElementById('expDate').value;
+      const noDate = document.getElementById('noDateChk').checked;
+      const expDate = noDate ? '' : document.getElementById('expDate').value;
       const rawQty = Number(document.getElementById('qty').value);
       const qty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
       const employee = document.getElementById('employee').value;
@@ -769,6 +804,8 @@
       syncToGoogleSheet(entry);
 
       document.getElementById('barcode').value = '';
+      document.getElementById('noDateChk').checked = false;
+      document.getElementById('expDate').disabled = false;
       document.getElementById('expDate').value = '';
       document.getElementById('qty').value = '1';
       document.getElementById('lot').value = '';
