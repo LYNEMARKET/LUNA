@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LUNA — Scanner Péremption</title>
+  <title>luna MARKET — Scanner Péremption</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     :root {
@@ -76,6 +76,7 @@
     }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .qty-unit-row { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 6px; }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
     input, select {
       width: 100%;
@@ -120,7 +121,15 @@
     .btn-wa { background: var(--wa); color: #fff; }
     .btn-outline { background: #fff; color: var(--navy); border: 1.5px solid var(--navy); }
     .btn-danger { background: #fee2e2; color: #991b1b; }
+    .btn-edit { background: #e0f2fe; color: #0369a1; }
     .btn-sm { padding: 7px 10px; font-size: 12px; width: auto; border-radius: 8px; }
+    .item-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      margin-top: 8px;
+    }
     .product-box {
       background: #f8fafc;
       border: 1px dashed #94a3b8;
@@ -212,9 +221,15 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>LUNA — Suivi Dates</h1>
-    <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+  <header style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+    <div>
+      <h1>luna MARKET — Suivi Dates</h1>
+      <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+    </div>
+    <div>
+      <button type="button" class="btn btn-outline btn-sm" style="background:#fff; color:var(--navy-dark); border:none; white-space:nowrap;" onclick="document.getElementById('catalogFileInput').click()">Importer JSON</button>
+      <input type="file" id="catalogFileInput" accept=".json,application/json" class="hidden" onchange="importCatalogFile(event)" />
+    </div>
   </header>
 
   <div class="tabs">
@@ -258,8 +273,14 @@
             </label>
           </div>
           <div>
-            <label>Quantité</label>
-            <input type="number" inputmode="numeric" id="qty" value="1" min="0" />
+            <label>Quantité / Poids</label>
+            <div class="qty-unit-row">
+              <input type="number" inputmode="decimal" step="any" id="qty" value="1" min="0" />
+              <select id="unit" onchange="onUnitChange()">
+                <option value="pcs">Pcs</option>
+                <option value="kg">Kg</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -268,11 +289,11 @@
             <label>Employé</label>
             <select id="employee" onchange="savePrefs()">
               <option value="MoE">Moe</option>
-              <option value="Amadou">Amadou</option>
-              <option value="Philipe">Philipe</option>
+              <option value="Daouda">Daouda</option>
+              <option value="Didier">Didier</option>
               <option value="Boubacar">Boubacar</option>
               <option value="Soule">Soule</option>
-              <option value=""></option>
+              <option value="Aboulaye">Aboulaye</option>
             </select>
           </div>
           <div>
@@ -289,10 +310,10 @@
           <div>
             <label>Action prise</label>
             <select id="action">
-              <option value="">—</option>
+             <option value="">—</option>
               <option value="En rayon">En rayon</option>
-              <option value="Dépôt">Dépôt</option>
               <option value="Promo">Promo</option>
+              <option value="Depot">Depot</option>
               <option value="Retour">Retour</option>
               <option value="Jeté">Jeté</option>
               <option value="À vérifier">À vérifier</option>
@@ -314,7 +335,8 @@
           </div>
         </div>
 
-        <button class="btn btn-primary" onclick="addEntry()">Ajouter à la liste</button>
+        <button class="btn btn-primary" id="btnSubmit" onclick="addEntry()">Ajouter à la liste</button>
+        <button class="btn btn-outline hidden" id="btnCancelEdit" style="margin-top:8px;" onclick="cancelEdit()">Annuler la modification</button>
         <div class="sync-status" id="syncStatus"></div>
       </div>
     </div>
@@ -358,6 +380,7 @@
     let ENTRIES = safeLoadJSON('luna_entries_v1', []);
     let QUEUE = safeLoadJSON('luna_queue_v1', []);
     let lastScan = { code: '', time: 0 };
+    let editingId = null;
     let audioCtx = null;
     let scanner = null;
     let camRunning = false;
@@ -394,6 +417,25 @@
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
+    }
+
+    function onUnitChange() {
+      const unit = document.getElementById('unit').value;
+      const qtyInput = document.getElementById('qty');
+      if (unit === 'kg') {
+        qtyInput.step = '0.001';
+        qtyInput.inputMode = 'decimal';
+        qtyInput.placeholder = 'Ex: 1.250';
+      } else {
+        qtyInput.step = '1';
+        qtyInput.inputMode = 'numeric';
+        qtyInput.placeholder = '1';
+      }
+    }
+
+    function formatQtyUnit(qty, unit) {
+      const u = unit === 'kg' ? 'kg' : 'pcs';
+      return `${qty} ${u}`;
     }
 
     function toggleNoDate() {
@@ -481,6 +523,31 @@
       return `${d}/${m}/${y}`;
     }
 
+    function importCatalogFile(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (parsed && typeof parsed === 'object') {
+            CATALOG = parsed;
+            saveStorage('luna_catalog_cache', CATALOG);
+            document.getElementById('catalogStatus').textContent =
+              `Catalogue importé (${Object.keys(CATALOG).length} codes-barres)`;
+            lookupBarcode();
+            showToast('Catalogue chargé (' + Object.keys(CATALOG).length + ')');
+          } else {
+            showToast('Format JSON invalide');
+          }
+        } catch (err) {
+          showToast('Erreur lecture JSON');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
     async function loadCatalog() {
       try {
         const res = await fetch('luna_catalog.json', { cache: 'no-store' });
@@ -489,12 +556,14 @@
         saveStorage('luna_catalog_cache', CATALOG);
         document.getElementById('catalogStatus').textContent =
           `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+        lookupBarcode();
       } catch (e) {
         const cached = safeLoadJSON('luna_catalog_cache', null);
         if (cached && typeof cached === 'object') {
           CATALOG = cached;
           document.getElementById('catalogStatus').textContent =
             `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
+          lookupBarcode();
         } else {
           document.getElementById('catalogStatus').textContent =
             'Placez luna_catalog.json dans le même dossier';
@@ -546,7 +615,7 @@
       document.getElementById('tailResults').innerHTML = '';
 
       if (mode === 'name') {
-        label.textContent = "Chercher par nom d'article (ex: lait, riz)";
+        label.textContent = "Chercher par nom d'article (ex: mouchoirs, lait)";
         input.inputMode = 'text';
         input.placeholder = 'Tapez au moins 2 lettres...';
       } else {
@@ -562,9 +631,7 @@
         ? matches.map(([bc, nm, pr]) => {
             const priceNum = Number(pr);
             const priceTxt = Number.isFinite(priceNum) ? ` • ${priceNum.toLocaleString('fr-FR')}` : '';
-            return `<div class="search-row" onclick="pickBarcode('${escapeHtml(bc)}')">
-              <span><b>${escapeHtml(nm)}</b><br><small style="color:var(--muted)">${escapeHtml(bc)}${escapeHtml(priceTxt)}</small></span>
-            </div>`;
+            return `<div class="search-row" onclick="pickBarcode('${escapeHtml(bc)}')"><span><b>${escapeHtml(nm)}</b><br/><small style="color:var(--muted)">${escapeHtml(bc)}${escapeHtml(priceTxt)}</small></span></div>`;
           }).join('')
         : '<div class="search-row">Aucun résultat</div>';
     }
@@ -682,12 +749,14 @@
       const qtyNum = Number(entry.qty);
       const totalValue = (hasPrice && Number.isFinite(qtyNum)) ? (Number(entry.price) * qtyNum) : '';
 
+      const unitLabel = entry.unit === 'kg' ? 'kg' : 'pcs';
       return {
         requestId: entry.requestId,
         barcode: entry.barcode,
         name: entry.name,
         expDate: entry.expDate ? formatDateDDMMYYYY(entry.expDate) : '',
         qty: Number.isFinite(qtyNum) ? qtyNum : 0,
+        unit: unitLabel,
         month: formatDateDDMMYYYY(entry.invDate || entry.month),
         daysLeft: st.days,
         status: st.status,
@@ -697,7 +766,10 @@
         action: entry.action,
         movement: entry.movement,
         lot: entry.lot,
-        notes: entry.notes
+        notes: entry.notes,
+        isEdit: Boolean(entry.isEdit),
+        editedAt: entry.editedAt || '',
+        editRemark: entry.editRemark || ''
       };
     }
 
@@ -755,12 +827,64 @@
       }
     }
 
+    function resetForm() {
+      editingId = null;
+      document.getElementById('barcode').value = '';
+      document.getElementById('noDateChk').checked = false;
+      document.getElementById('expDate').disabled = false;
+      document.getElementById('expDate').value = '';
+      document.getElementById('qty').value = '1';
+      document.getElementById('unit').value = 'pcs';
+      onUnitChange();
+      document.getElementById('action').value = '';
+      document.getElementById('lot').value = '';
+      document.getElementById('notes').value = '';
+      document.getElementById('btnSubmit').textContent = 'Ajouter à la liste';
+      document.getElementById('btnCancelEdit').classList.add('hidden');
+      lookupBarcode();
+    }
+
+    function editEntry(id) {
+      const e = ENTRIES.find(item => item.id === id);
+      if (!e) return;
+      editingId = id;
+      document.getElementById('barcode').value = e.barcode || '';
+      lookupBarcode();
+      if (!e.expDate) {
+        document.getElementById('noDateChk').checked = true;
+        document.getElementById('expDate').value = '';
+        document.getElementById('expDate').disabled = true;
+      } else {
+        document.getElementById('noDateChk').checked = false;
+        document.getElementById('expDate').disabled = false;
+        document.getElementById('expDate').value = e.expDate;
+      }
+      document.getElementById('unit').value = e.unit === 'kg' ? 'kg' : 'pcs';
+      onUnitChange();
+      document.getElementById('qty').value = e.qty;
+      document.getElementById('employee').value = e.employee || 'MoE';
+      document.getElementById('movement').value = e.movement || 'Inventaire';
+      document.getElementById('action').value = e.action || '';
+      document.getElementById('lot').value = e.lot || '';
+      document.getElementById('notes').value = e.notes || '';
+      document.getElementById('btnSubmit').textContent = 'Enregistrer la modification';
+      document.getElementById('btnCancelEdit').classList.remove('hidden');
+      switchTab('scan');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('Mode modification');
+    }
+
+    function cancelEdit() {
+      resetForm();
+      showToast('Modification annulée');
+    }
+
     function addEntry() {
       const barcode = document.getElementById('barcode').value.trim();
       if (!barcode) { showToast('Scannez un code-barres'); return; }
 
       const nowTs = Date.now();
-      if (lastScan.code === barcode && (nowTs - lastScan.time) < 2000) {
+      if (!editingId && lastScan.code === barcode && (nowTs - lastScan.time) < 2000) {
         if (!confirm('Même code-barres scanné il y a moins de 2s. Ajouter quand même ?')) return;
       }
       lastScan = { code: barcode, time: nowTs };
@@ -768,7 +892,9 @@
       const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
       const noDate = document.getElementById('noDateChk').checked;
       const expDate = noDate ? '' : document.getElementById('expDate').value;
-      const rawQty = Number(document.getElementById('qty').value);
+      const unit = document.getElementById('unit').value === 'kg' ? 'kg' : 'pcs';
+      const rawQtyStr = String(document.getElementById('qty').value).replace(',', '.');
+      const rawQty = Number(rawQtyStr);
       const qty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
       const employee = document.getElementById('employee').value;
       const movement = document.getElementById('movement').value;
@@ -778,6 +904,40 @@
 
       const invDate = getLocalISODate(new Date());
 
+      if (editingId !== null) {
+        const idx = ENTRIES.findIndex(item => item.id === editingId);
+        if (idx !== -1) {
+          const nowEdit = new Date();
+          const editedAt = `${formatDateDDMMYYYY(nowEdit)} à ${nowEdit.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+          const editRemark = `Modifié par ${employee} le ${editedAt}`;
+          ENTRIES[idx] = {
+            ...ENTRIES[idx],
+            barcode,
+            name: info.name,
+            price: info.price,
+            expDate,
+            qty,
+            unit,
+            employee,
+            movement,
+            action,
+            lot,
+            notes,
+            isEdit: true,
+            editedAt,
+            editRemark
+          };
+          savePrefs();
+          beep();
+          saveStorage('luna_entries_v1', ENTRIES);
+          renderAll();
+          syncToGoogleSheet(ENTRIES[idx]);
+          resetForm();
+          showToast('Modifié !');
+          return;
+        }
+      }
+
       const entry = {
         id: nowTs,
         requestId: `${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
@@ -786,6 +946,7 @@
         price: info.price,
         expDate,
         qty,
+        unit,
         invDate,
         month: invDate.slice(0, 7),
         employee,
@@ -802,20 +963,13 @@
       saveStorage('luna_entries_v1', ENTRIES);
       renderAll();
       syncToGoogleSheet(entry);
-
-      document.getElementById('barcode').value = '';
-      document.getElementById('noDateChk').checked = false;
-      document.getElementById('expDate').disabled = false;
-      document.getElementById('expDate').value = '';
-      document.getElementById('qty').value = '1';
-      document.getElementById('lot').value = '';
-      document.getElementById('notes').value = '';
-      lookupBarcode();
+      resetForm();
       showToast('Ajouté !');
     }
 
     function deleteEntry(id) {
       ENTRIES = ENTRIES.filter(e => e.id !== id);
+      if (editingId === id) resetForm();
       saveStorage('luna_entries_v1', ENTRIES);
       renderAll();
     }
@@ -824,22 +978,43 @@
       if (!ENTRIES.length) return;
       if (confirm('Vider toute la liste locale ?')) {
         ENTRIES = [];
+        resetForm();
         saveStorage('luna_entries_v1', []);
         renderAll();
       }
     }
 
+    function sendSingleWhatsApp(id) {
+      const e = ENTRIES.find(item => item.id === id);
+      if (!e) return;
+      const st = computeStatus(e.expDate);
+      const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
+      const invFr = formatDateDDMMYYYY(e.invDate || e.month);
+      let msg = `*luna MARKET — Article (${invFr})*\n\n`;
+      msg += `*${e.name}*\n`;
+      msg += `Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}\n`;
+      msg += `Exp: ${expFr} (${st.status}) | Emp: ${e.employee}`;
+      if (e.action) msg += ` | Action: ${e.action}`;
+      if (e.lot) msg += `\nLot: ${e.lot}`;
+      if (e.notes) msg += `\nNote: ${e.notes}`;
+      const encoded = encodeURIComponent(msg.trim());
+      const url = WHATSAPP_PHONE
+        ? `https://wa.me/${WHATSAPP_PHONE}?text=${encoded}`
+        : `https://wa.me/?text=${encoded}`;
+      window.open(url, '_blank');
+    }
+
     function sendWhatsApp() {
       if (!ENTRIES.length) { showToast('Liste vide'); return; }
       const dateStr = formatDateDDMMYYYY(new Date());
-      let msg = `*LUNA — Suivi Dates (${dateStr})*\n`;
+      let msg = `*luna MARKET — Suivi Dates (${dateStr})*\n`;
       msg += `Total: ${ENTRIES.length} lots\n\n`;
       ENTRIES.forEach((e, idx) => {
         const st = computeStatus(e.expDate);
         const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
         const invFr = formatDateDDMMYYYY(e.invDate || e.month);
         msg += `${idx + 1}. *${e.name}*\n`;
-        msg += `   Code: ${e.barcode} | Qté: ${e.qty}\n`;
+        msg += `   Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}\n`;
         msg += `   Exp: ${expFr} (${st.status}) | Inv: ${invFr} | Emp: ${e.employee}`;
         if (e.action) msg += ` | Action: ${e.action}`;
         if (e.notes) msg += `\n   Note: ${e.notes}`;
@@ -877,7 +1052,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `LUNA_Scan_${getLocalISODate(new Date())}.csv`;
+      a.download = `luna_MARKET_Scan_${getLocalISODate(new Date())}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('CSV téléchargé');
@@ -897,13 +1072,17 @@
               <div class="item-top">
                 <div>
                   <div class="item-title">${escapeHtml(e.name)}</div>
-                  <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(e.qty)}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
+                  <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(formatQtyUnit(e.qty, e.unit))}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
                   <div class="item-sub">${escapeHtml(e.employee)} • ${escapeHtml(e.movement)} ${e.action ? '• ' + escapeHtml(e.action) : ''}</div>
                 </div>
                 <div style="text-align:right">
-                  <span class="badge ${st.cls}">${escapeHtml(st.status)}</span><br/>
-                  <button class="btn btn-danger btn-sm" style="margin-top:6px" onclick="deleteEntry(${Number(e.id)})">Suppr.</button>
+                  <span class="badge ${st.cls}">${escapeHtml(st.status)}</span>
                 </div>
+              </div>
+              <div class="item-actions">
+                <button class="btn btn-wa btn-sm" onclick="sendSingleWhatsApp(${Number(e.id)})">WhatsApp</button>
+                <button class="btn btn-edit btn-sm" onclick="editEntry(${Number(e.id)})">Modifier</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteEntry(${Number(e.id)})">Suppr.</button>
               </div>
             </div>
           `;
@@ -946,6 +1125,7 @@
     window.addEventListener('online', flushQueue);
     loadPrefs();
     loadCatalog();
+    onUnitChange();
     renderAll();
     flushQueue();
   </script>
